@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ogham-audit"
+version = "0.1.2"
+description = "Zero-dependency coding-theory, self-synchronization, and stone-clustered editorial/arris wear auditor for Early Medieval Ogham inscriptions."
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+dependencies = []
+
+[project.scripts]
+ogham-audit = "ogham_audit.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -1,0 +1,603 @@
+{
+  "tool": "ogham-audit",
+  "version": "0.1.2",
+  "seed": 42,
+  "permutations": 5000,
+  "file_sha256": {
+    "og_readings.csv": "df994aa1473b60624b4f29dde63707b44ee22f36a4ea2e25684c9048bc0eeed6",
+    "ct_insc_read.csv": "977019b258744537c3ba064be37b42f5cbeb93d04b1901a4138e6dd024ebe604",
+    "ct_stone_insc.csv": "dab7244b4d9dee173766ea2b00cf275926b9101ba754750539e724e2361a6c45"
+  },
+  "provenance_overlap_warning": {
+    "cisp_dedup_stones": 326,
+    "macalister_selected_in_cisp_dedup": 247,
+    "macalister_share_pct": 75.8,
+    "independent_corpora_claim_valid": false
+  },
+  "h1_chisel_cost": {
+    "CIIC": {
+      "stones": 305,
+      "letters": 5070,
+      "mean_strokes": 3.0866,
+      "optimal_strokes": 2.0519,
+      "worst_strokes": 3.9481,
+      "excess_over_optimal_pct": 50.43,
+      "efficiency_eta": -0.0913,
+      "p_global_ge_obs": 0.3701,
+      "aicme_exact_120perm": {
+        "aicme_1": {
+          "total": 931,
+          "mean_strokes": 3.4758,
+          "optimal_strokes": 2.4243,
+          "worst_strokes": 3.5757,
+          "efficiency_eta": -0.8265,
+          "rank_worst": 8,
+          "p_worse_or_equal": 0.0667
+        },
+        "aicme_2": {
+          "total": 1064,
+          "mean_strokes": 3.7152,
+          "optimal_strokes": 2.1983,
+          "worst_strokes": 3.8017,
+          "efficiency_eta": -0.8921,
+          "rank_worst": 4,
+          "p_worse_or_equal": 0.0333
+        },
+        "aicme_3": {
+          "total": 834,
+          "mean_strokes": 2.3046,
+          "optimal_strokes": 1.7494,
+          "worst_strokes": 4.2506,
+          "efficiency_eta": 0.5561,
+          "rank_worst": 97,
+          "p_worse_or_equal": 0.8083
+        },
+        "aicme_4": {
+          "total": 2241,
+          "mean_strokes": 2.9174,
+          "optimal_strokes": 2.3106,
+          "worst_strokes": 3.6894,
+          "efficiency_eta": 0.1197,
+          "rank_worst": 68,
+          "p_worse_or_equal": 0.5667
+        }
+      }
+    },
+    "OGHAM3D": {
+      "stones": 162,
+      "letters": 2962,
+      "mean_strokes": 3.102,
+      "optimal_strokes": 2.0213,
+      "worst_strokes": 3.9787,
+      "excess_over_optimal_pct": 53.47,
+      "efficiency_eta": -0.1042,
+      "p_global_ge_obs": 0.3505,
+      "aicme_exact_120perm": {
+        "aicme_1": {
+          "total": 526,
+          "mean_strokes": 3.5038,
+          "optimal_strokes": 2.4354,
+          "worst_strokes": 3.5646,
+          "efficiency_eta": -0.8923,
+          "rank_worst": 5,
+          "p_worse_or_equal": 0.0417
+        },
+        "aicme_2": {
+          "total": 637,
+          "mean_strokes": 3.7488,
+          "optimal_strokes": 2.1633,
+          "worst_strokes": 3.8367,
+          "efficiency_eta": -0.8949,
+          "rank_worst": 4,
+          "p_worse_or_equal": 0.0333
+        },
+        "aicme_3": {
+          "total": 472,
+          "mean_strokes": 2.1864,
+          "optimal_strokes": 1.7161,
+          "worst_strokes": 4.2839,
+          "efficiency_eta": 0.6337,
+          "rank_worst": 104,
+          "p_worse_or_equal": 0.8667
+        },
+        "aicme_4": {
+          "total": 1327,
+          "mean_strokes": 2.9578,
+          "optimal_strokes": 2.3014,
+          "worst_strokes": 3.6986,
+          "efficiency_eta": 0.0604,
+          "rank_worst": 65,
+          "p_worse_or_equal": 0.5417
+        }
+      }
+    },
+    "CISP_dedup": {
+      "stones": 326,
+      "letters": 4672,
+      "mean_strokes": 3.0582,
+      "optimal_strokes": 2.0567,
+      "worst_strokes": 3.9433,
+      "excess_over_optimal_pct": 48.69,
+      "efficiency_eta": -0.0617,
+      "p_global_ge_obs": 0.4107,
+      "aicme_exact_120perm": {
+        "aicme_1": {
+          "total": 892,
+          "mean_strokes": 3.4787,
+          "optimal_strokes": 2.4462,
+          "worst_strokes": 3.5538,
+          "efficiency_eta": -0.8644,
+          "rank_worst": 6,
+          "p_worse_or_equal": 0.05
+        },
+        "aicme_2": {
+          "total": 998,
+          "mean_strokes": 3.7445,
+          "optimal_strokes": 2.1784,
+          "worst_strokes": 3.8216,
+          "efficiency_eta": -0.9061,
+          "rank_worst": 3,
+          "p_worse_or_equal": 0.025
+        },
+        "aicme_3": {
+          "total": 778,
+          "mean_strokes": 2.2172,
+          "optimal_strokes": 1.7378,
+          "worst_strokes": 4.2622,
+          "efficiency_eta": 0.6202,
+          "rank_worst": 105,
+          "p_worse_or_equal": 0.875
+        },
+        "aicme_4": {
+          "total": 2004,
+          "mean_strokes": 2.8558,
+          "optimal_strokes": 2.2894,
+          "worst_strokes": 3.7106,
+          "efficiency_eta": 0.2029,
+          "rank_worst": 76,
+          "p_worse_or_equal": 0.6333
+        }
+      }
+    },
+    "CISP_non_macalister": {
+      "stones": 131,
+      "letters": 1705,
+      "mean_strokes": 3.0293,
+      "optimal_strokes": 2.068,
+      "worst_strokes": 3.932,
+      "excess_over_optimal_pct": 46.48,
+      "efficiency_eta": -0.0315,
+      "p_global_ge_obs": 0.4553,
+      "aicme_exact_120perm": {
+        "aicme_1": {
+          "total": 350,
+          "mean_strokes": 3.5371,
+          "optimal_strokes": 2.3629,
+          "worst_strokes": 3.6371,
+          "efficiency_eta": -0.843,
+          "rank_worst": 6,
+          "p_worse_or_equal": 0.05
+        },
+        "aicme_2": {
+          "total": 397,
+          "mean_strokes": 3.6801,
+          "optimal_strokes": 2.1713,
+          "worst_strokes": 3.8287,
+          "efficiency_eta": -0.8207,
+          "rank_worst": 6,
+          "p_worse_or_equal": 0.05
+        },
+        "aicme_3": {
+          "total": 286,
+          "mean_strokes": 2.1888,
+          "optimal_strokes": 1.7378,
+          "worst_strokes": 4.2622,
+          "efficiency_eta": 0.6427,
+          "rank_worst": 108,
+          "p_worse_or_equal": 0.9
+        },
+        "aicme_4": {
+          "total": 672,
+          "mean_strokes": 2.7381,
+          "optimal_strokes": 2.253,
+          "worst_strokes": 3.747,
+          "efficiency_eta": 0.3506,
+          "rank_worst": 89,
+          "p_worse_or_equal": 0.7417
+        }
+      }
+    }
+  },
+  "h2_self_sync": {
+    "CIIC": {
+      "non_geminate_bigrams": 4345,
+      "obs_same_aicme_pct": 6.67,
+      "obs_hard_fusion_pct": 1.2,
+      "null_a_global": {
+        "mean_same_aicme_pct": 21.1,
+        "mean_hard_fusion_pct": 8.43,
+        "p_same_le_obs": 0.0002,
+        "p_hard_le_obs": 0.001
+      },
+      "null_b_vowel_fixed": {
+        "mean_same_aicme_pct": 7.71,
+        "mean_hard_fusion_pct": 1.74,
+        "p_same_le_obs": 0.10738,
+        "p_hard_le_obs": 0.21076
+      },
+      "top_vowel_fusion_pairs": [
+        {
+          "pair": "EA",
+          "count": 11,
+          "is_forfeda": true
+        },
+        {
+          "pair": "UA",
+          "count": 6,
+          "is_forfeda": false
+        },
+        {
+          "pair": "OA",
+          "count": 6,
+          "is_forfeda": false
+        },
+        {
+          "pair": "AE",
+          "count": 5,
+          "is_forfeda": true
+        }
+      ]
+    },
+    "OGHAM3D": {
+      "non_geminate_bigrams": 2497,
+      "obs_same_aicme_pct": 7.25,
+      "obs_hard_fusion_pct": 0.72,
+      "null_a_global": {
+        "mean_same_aicme_pct": 21.11,
+        "mean_hard_fusion_pct": 8.43,
+        "p_same_le_obs": 0.0008,
+        "p_hard_le_obs": 0.0006
+      },
+      "null_b_vowel_fixed": {
+        "mean_same_aicme_pct": 8.16,
+        "mean_hard_fusion_pct": 1.43,
+        "p_same_le_obs": 0.10598,
+        "p_hard_le_obs": 0.05119
+      },
+      "top_vowel_fusion_pairs": [
+        {
+          "pair": "EA",
+          "count": 10,
+          "is_forfeda": true
+        },
+        {
+          "pair": "UA",
+          "count": 1,
+          "is_forfeda": false
+        }
+      ]
+    },
+    "CISP_dedup": {
+      "non_geminate_bigrams": 3730,
+      "obs_same_aicme_pct": 5.92,
+      "obs_hard_fusion_pct": 0.88,
+      "null_a_global": {
+        "mean_same_aicme_pct": 21.1,
+        "mean_hard_fusion_pct": 8.43,
+        "p_same_le_obs": 0.0002,
+        "p_hard_le_obs": 0.0008
+      },
+      "null_b_vowel_fixed": {
+        "mean_same_aicme_pct": 7.09,
+        "mean_hard_fusion_pct": 1.56,
+        "p_same_le_obs": 0.07439,
+        "p_hard_le_obs": 0.09178
+      },
+      "top_vowel_fusion_pairs": [
+        {
+          "pair": "EA",
+          "count": 13,
+          "is_forfeda": true
+        },
+        {
+          "pair": "OA",
+          "count": 3,
+          "is_forfeda": false
+        },
+        {
+          "pair": "AE",
+          "count": 2,
+          "is_forfeda": true
+        },
+        {
+          "pair": "OU",
+          "count": 1,
+          "is_forfeda": false
+        },
+        {
+          "pair": "UA",
+          "count": 1,
+          "is_forfeda": false
+        }
+      ]
+    }
+  },
+  "h3_editorial_vs_arris": {
+    "inference_note": "Pooled character-level Fisher p-values ignore within-stone clustering and are reported as descriptive only; primary inference uses stone_clustered tests (exact stone-level sign test, paired sign-flip permutation, and stone-cluster bootstrap 95% CI) and paired_between_editor_stone_tests.",
+    "paired_stones": 96,
+    "paired_macalister_all": {
+      "stones": 96,
+      "vowel_bracket": 35,
+      "vowel_total": 757,
+      "vowel_pct": 4.62,
+      "consonant_bracket": 8,
+      "consonant_total": 994,
+      "consonant_pct": 0.8,
+      "odds_ratio": 5.97,
+      "pooled_char_fisher_p_unclustered_descriptive": 3.658e-07,
+      "stone_clustered": {
+        "evaluable_stones": 96,
+        "n_pos_vowel_gt_cons": 25,
+        "n_neg_cons_gt_vowel": 5,
+        "n_ties": 66,
+        "mean_stone_diff_pct_pts": 3.55,
+        "exact_sign_test_p": 0.00032491,
+        "sign_flip_perm_p": 0.0038,
+        "cluster_boot_or_95ci": [
+          2.6,
+          21.19
+        ]
+      }
+    },
+    "paired_macalister_strict": {
+      "stones": 96,
+      "vowel_bracket": 29,
+      "vowel_total": 701,
+      "vowel_pct": 4.14,
+      "consonant_bracket": 7,
+      "consonant_total": 947,
+      "consonant_pct": 0.74,
+      "odds_ratio": 5.8,
+      "pooled_char_fisher_p_unclustered_descriptive": 3.474e-06,
+      "stone_clustered": {
+        "evaluable_stones": 96,
+        "n_pos_vowel_gt_cons": 20,
+        "n_neg_cons_gt_vowel": 5,
+        "n_ties": 71,
+        "mean_stone_diff_pct_pts": 2.71,
+        "exact_sign_test_p": 0.0040773,
+        "sign_flip_perm_p": 0.0134,
+        "cluster_boot_or_95ci": [
+          2.55,
+          20.33
+        ]
+      }
+    },
+    "paired_non_macalister_all": {
+      "stones": 96,
+      "vowel_bracket": 60,
+      "vowel_total": 633,
+      "vowel_pct": 9.48,
+      "consonant_bracket": 39,
+      "consonant_total": 876,
+      "consonant_pct": 4.45,
+      "odds_ratio": 2.25,
+      "pooled_char_fisher_p_unclustered_descriptive": 0.0001309,
+      "stone_clustered": {
+        "evaluable_stones": 95,
+        "n_pos_vowel_gt_cons": 33,
+        "n_neg_cons_gt_vowel": 18,
+        "n_ties": 44,
+        "mean_stone_diff_pct_pts": 4.66,
+        "exact_sign_test_p": 0.048874,
+        "sign_flip_perm_p": 0.0152,
+        "cluster_boot_or_95ci": [
+          1.27,
+          4.11
+        ]
+      }
+    },
+    "paired_non_macalister_strict": {
+      "stones": 96,
+      "vowel_bracket": 46,
+      "vowel_total": 582,
+      "vowel_pct": 7.9,
+      "consonant_bracket": 34,
+      "consonant_total": 831,
+      "consonant_pct": 4.09,
+      "odds_ratio": 2.01,
+      "pooled_char_fisher_p_unclustered_descriptive": 0.00323,
+      "stone_clustered": {
+        "evaluable_stones": 95,
+        "n_pos_vowel_gt_cons": 26,
+        "n_neg_cons_gt_vowel": 17,
+        "n_ties": 52,
+        "mean_stone_diff_pct_pts": 3.94,
+        "exact_sign_test_p": 0.22205,
+        "sign_flip_perm_p": 0.04139,
+        "cluster_boot_or_95ci": [
+          1.05,
+          3.85
+        ]
+      }
+    },
+    "cisp_non_macalister_all": {
+      "stones": 131,
+      "vowel_bracket": 84,
+      "vowel_total": 816,
+      "vowel_pct": 10.29,
+      "consonant_bracket": 48,
+      "consonant_total": 1145,
+      "consonant_pct": 4.19,
+      "odds_ratio": 2.62,
+      "pooled_char_fisher_p_unclustered_descriptive": 2.01e-07,
+      "stone_clustered": {
+        "evaluable_stones": 128,
+        "n_pos_vowel_gt_cons": 41,
+        "n_neg_cons_gt_vowel": 20,
+        "n_ties": 67,
+        "mean_stone_diff_pct_pts": 5.09,
+        "exact_sign_test_p": 0.0098534,
+        "sign_flip_perm_p": 0.0018,
+        "cluster_boot_or_95ci": [
+          1.53,
+          4.56
+        ]
+      }
+    },
+    "cisp_non_macalister_strict": {
+      "stones": 131,
+      "vowel_bracket": 68,
+      "vowel_total": 750,
+      "vowel_pct": 9.07,
+      "consonant_bracket": 41,
+      "consonant_total": 1072,
+      "consonant_pct": 3.82,
+      "odds_ratio": 2.51,
+      "pooled_char_fisher_p_unclustered_descriptive": 4.866e-06,
+      "stone_clustered": {
+        "evaluable_stones": 125,
+        "n_pos_vowel_gt_cons": 33,
+        "n_neg_cons_gt_vowel": 19,
+        "n_ties": 73,
+        "mean_stone_diff_pct_pts": 4.64,
+        "exact_sign_test_p": 0.070394,
+        "sign_flip_perm_p": 0.0058,
+        "cluster_boot_or_95ci": [
+          1.35,
+          4.76
+        ]
+      }
+    },
+    "paired_between_editor_stone_tests_strict": {
+      "consonant_rate_non_mac_minus_mac": {
+        "evaluable_paired_stones": 96,
+        "n_non_mac_higher": 21,
+        "n_mac_higher": 4,
+        "n_ties": 71,
+        "mean_diff_pct_pts": 3.36,
+        "exact_sign_test_p": 0.00091052,
+        "sign_flip_perm_p": 0.0108
+      },
+      "vowel_rate_non_mac_minus_mac": {
+        "evaluable_paired_stones": 95,
+        "n_non_mac_higher": 24,
+        "n_mac_higher": 13,
+        "n_ties": 58,
+        "mean_diff_pct_pts": 3.55,
+        "exact_sign_test_p": 0.098872,
+        "sign_flip_perm_p": 0.03419
+      }
+    },
+    "editor_breakdown_strict": {
+      "Cuppage": {
+        "stones": 20,
+        "vowel_bracket": 9,
+        "vowel_total": 118,
+        "vowel_pct": 7.63,
+        "consonant_bracket": 6,
+        "consonant_total": 173,
+        "consonant_pct": 3.47,
+        "odds_ratio": 2.3,
+        "pooled_char_fisher_p_unclustered_descriptive": 0.1751,
+        "stone_clustered": {
+          "evaluable_stones": 20,
+          "n_pos_vowel_gt_cons": 5,
+          "n_neg_cons_gt_vowel": 4,
+          "n_ties": 11,
+          "mean_stone_diff_pct_pts": 1.05,
+          "exact_sign_test_p": 1.0,
+          "sign_flip_perm_p": 0.79124,
+          "cluster_boot_or_95ci": [
+            0.42,
+            13.0
+          ]
+        }
+      },
+      "Gippert": {
+        "stones": 38,
+        "vowel_bracket": 29,
+        "vowel_total": 245,
+        "vowel_pct": 11.84,
+        "consonant_bracket": 17,
+        "consonant_total": 309,
+        "consonant_pct": 5.5,
+        "odds_ratio": 2.31,
+        "pooled_char_fisher_p_unclustered_descriptive": 0.008318,
+        "stone_clustered": {
+          "evaluable_stones": 38,
+          "n_pos_vowel_gt_cons": 16,
+          "n_neg_cons_gt_vowel": 7,
+          "n_ties": 15,
+          "mean_stone_diff_pct_pts": 6.92,
+          "exact_sign_test_p": 0.09314,
+          "sign_flip_perm_p": 0.04939,
+          "cluster_boot_or_95ci": [
+            1.38,
+            3.95
+          ]
+        }
+      },
+      "Macalister": {
+        "stones": 350,
+        "vowel_bracket": 59,
+        "vowel_total": 2317,
+        "vowel_pct": 2.55,
+        "consonant_bracket": 25,
+        "consonant_total": 2947,
+        "consonant_pct": 0.85,
+        "odds_ratio": 3.05,
+        "pooled_char_fisher_p_unclustered_descriptive": 1.197e-06,
+        "stone_clustered": {
+          "evaluable_stones": 337,
+          "n_pos_vowel_gt_cons": 45,
+          "n_neg_cons_gt_vowel": 14,
+          "n_ties": 278,
+          "mean_stone_diff_pct_pts": 1.74,
+          "exact_sign_test_p": 6.5306e-05,
+          "sign_flip_perm_p": 0.0002,
+          "cluster_boot_or_95ci": [
+            1.72,
+            6.29
+          ]
+        }
+      },
+      "McManus": {
+        "stones": 65,
+        "vowel_bracket": 47,
+        "vowel_total": 419,
+        "vowel_pct": 11.22,
+        "consonant_bracket": 5,
+        "consonant_total": 578,
+        "consonant_pct": 0.87,
+        "odds_ratio": 14.48,
+        "pooled_char_fisher_p_unclustered_descriptive": 9.597e-14,
+        "stone_clustered": {
+          "evaluable_stones": 62,
+          "n_pos_vowel_gt_cons": 22,
+          "n_neg_cons_gt_vowel": 3,
+          "n_ties": 37,
+          "mean_stone_diff_pct_pts": 10.02,
+          "exact_sign_test_p": 0.00015652,
+          "sign_flip_perm_p": 0.0002,
+          "cluster_boot_or_95ci": [
+            5.15,
+            74.25
+          ]
+        }
+      }
+    },
+    "paired_stone_agreement": {
+      "vowel_both": 13,
+      "vowel_macalister_only": 12,
+      "vowel_non_macalister_only": 24,
+      "vowel_neither": 47,
+      "vowel_kappa": 0.157,
+      "consonant_both": 2,
+      "consonant_macalister_only": 4,
+      "consonant_non_macalister_only": 23,
+      "consonant_neither": 67,
+      "consonant_kappa": 0.031
+    }
+  }
+}
