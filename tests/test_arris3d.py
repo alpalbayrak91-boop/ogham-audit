@@ -14,6 +14,7 @@ from ogham_audit.arris3d import (
     StoneMeshMetrics,
     classify_rock_group,
     measure_arris_roughness,
+    measure_arris_roughness_lowdof,
     parse_ply_header,
     read_ply_vertices,
     summarize_arris3d_cohort,
@@ -22,6 +23,7 @@ from ogham_audit.arris3d import (
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DIAS_SNAPSHOT_PATH = ROOT_DIR / "data" / "dias_3d_arris_audit.json"
+DIAS_LOWDOF_COMP_PATH = ROOT_DIR / "data" / "dias_3d_arris_lowdof_comparison.json"
 RUNNER_SCRIPT_PATH = ROOT_DIR / "scripts" / "run_dias_3d_audit.py"
 
 
@@ -37,13 +39,16 @@ def _make_synthetic_prism(
     arris_noise_mult: float = 1.0,
     base_sigma: float = 0.35,
     taper: float = 0.0,
+    twist_half_deg: float = 0.0,
+    hx0: float = 120.0,
+    hy0: float = 70.0,
     unit_scale: float = 1.0,
     n_points: int = 36000,
     seed: int = 42,
 ):
     rng = random.Random(seed)
     pts = []
-    hx0, hy0, hz = 120.0, 70.0, 500.0
+    hz = 500.0
     for _ in range(n_points):
         z = rng.uniform(-hz, hz)
         tscale = 1.0 + taper * (z / hz)
@@ -69,7 +74,41 @@ def _make_synthetic_prism(
         disp = u * base_sigma * mult + rng.gauss(0.0, 0.04)
         r = math.hypot(x, y)
         sc = (r + disp) / r
-        pts.append((x * sc * unit_scale, y * sc * unit_scale, z * unit_scale))
+        xw, yw = x * sc, y * sc
+        if twist_half_deg != 0.0:
+            phi = math.radians(twist_half_deg) * (z / hz)
+            cp, sp = math.cos(phi), math.sin(phi)
+            xw, yw = xw * cp - yw * sp, xw * sp + yw * cp
+        pts.append((xw * unit_scale, yw * unit_scale, z * unit_scale))
+    return pts
+
+
+def _make_binless_iid_prism(
+    taper: float = 0.15,
+    sigma_iid: float = 0.35,
+    n_points: int = 36000,
+    seed: int = 42,
+):
+    rng = random.Random(seed)
+    pts = []
+    hx0, hy0, hz = 120.0, 70.0, 500.0
+    for _ in range(n_points):
+        z = rng.uniform(-hz, hz)
+        tscale = 1.0 + taper * (z / hz)
+        hx, hy = hx0 * tscale, hy0 * tscale
+        face = rng.randrange(4)
+        if face == 0:
+            x, y = rng.uniform(-hx, hx), hy
+        elif face == 1:
+            x, y = rng.uniform(-hx, hx), -hy
+        elif face == 2:
+            x, y = hx, rng.uniform(-hy, hy)
+        else:
+            x, y = -hx, rng.uniform(-hy, hy)
+        disp = rng.gauss(0.0, sigma_iid)
+        r = math.hypot(x, y)
+        sc = (r + disp) / r
+        pts.append((x * sc, y * sc, z))
     return pts
 
 
@@ -232,7 +271,6 @@ class TestArris3DModule(unittest.TestCase):
         self.assertEqual(sens["dimension_verified_n18"]["mad_ratio"]["n_arris_gt_face"], 16)
         self.assertEqual(sens["dimension_verified_n18"]["p90_ratio"]["n_arris_gt_face"], 18)
 
-
     def test_09_dias_budget_80k_calibration_and_scale_invariance(self) -> None:
         m_unif = measure_arris_roughness(
             _make_synthetic_prism(n_points=80000, arris_noise_mult=1.0, taper=0.0, seed=42),
@@ -268,6 +306,85 @@ class TestArris3DModule(unittest.TestCase):
         self.assertAlmostEqual(m_mm.roughness_ratio_p90, 2.374, places=3)
         self.assertAlmostEqual(m_mm.roughness_ratio_mad, m_m.roughness_ratio_mad, places=3)
         self.assertAlmostEqual(m_mm.roughness_ratio_p90, m_m.roughness_ratio_p90, places=3)
+
+    def test_10_lowdof_twist_null_and_mirror_reflection_invariance(self) -> None:
+        pts_tw = _make_synthetic_prism(
+            n_points=60000, arris_noise_mult=1.0, taper=0.0, twist_half_deg=8.0, seed=42
+        )
+        m_disc = measure_arris_roughness(pts_tw, "SYNTH-TW8-DISC", method="discrete")
+        self.assertGreater(m_disc.roughness_ratio_mad, 2.20)
+
+        d_low = measure_arris_roughness_lowdof(pts_tw, equalize_cells=False)
+        self.assertGreaterEqual(d_low["ratio_mad"], 0.85)
+        self.assertLessEqual(d_low["ratio_mad"], 1.15)
+        self.assertAlmostEqual(d_low["twist_full_deg"], 16.0, delta=0.25)
+
+        m_low = measure_arris_roughness(pts_tw, "SYNTH-TW8-LOW", method="lowdof_twist")
+        self.assertEqual(m_low.roughness_ratio_mad, d_low["ratio_mad"])
+
+        pts_mirror = [(-x, y, z) for x, y, z in pts_tw]
+        d_mirror = measure_arris_roughness_lowdof(pts_mirror, equalize_cells=False)
+        self.assertAlmostEqual(d_low["ratio_mad"], d_mirror["ratio_mad"], places=3)
+        self.assertAlmostEqual(abs(d_low["twist_full_deg"]), abs(d_mirror["twist_full_deg"]), delta=0.10)
+
+    def test_11_lowdof_positive_wear_scale_permutation_and_edge_geometries(self) -> None:
+        pts_mm = _make_synthetic_prism(
+            n_points=36000, arris_noise_mult=2.5, taper=0.15, twist_half_deg=8.0, unit_scale=1.0, seed=42
+        )
+        pts_m = _make_synthetic_prism(
+            n_points=36000, arris_noise_mult=2.5, taper=0.15, twist_half_deg=8.0, unit_scale=0.001, seed=42
+        )
+        m_mm = measure_arris_roughness(pts_mm, "SYNTH-W25-MM", method="lowdof_twist")
+        m_m = measure_arris_roughness(pts_m, "SYNTH-W25-M", method="lowdof_twist")
+        self.assertGreaterEqual(m_mm.roughness_ratio_mad, 2.00)
+        self.assertGreaterEqual(m_mm.roughness_ratio_p90, 2.00)
+        self.assertEqual(m_mm.roughness_ratio_mad, m_m.roughness_ratio_mad)
+        self.assertEqual(m_mm.roughness_ratio_p90, m_m.roughness_ratio_p90)
+
+        rng = random.Random(99)
+        pts_perm = pts_mm[:]
+        rng.shuffle(pts_perm)
+        m_perm = measure_arris_roughness(pts_perm, "SYNTH-W25-PERM", method="lowdof_twist")
+        self.assertEqual(m_mm.roughness_ratio_mad, m_perm.roughness_ratio_mad)
+        self.assertEqual(m_mm.roughness_ratio_p90, m_perm.roughness_ratio_p90)
+
+        pts_sq = _make_synthetic_prism(
+            n_points=36000, arris_noise_mult=1.0, taper=0.15, twist_half_deg=8.0, hx0=95.0, hy0=95.0, seed=7
+        )
+        d_sq = measure_arris_roughness_lowdof(pts_sq, equalize_cells=False)
+        self.assertLessEqual(d_sq["ratio_mad"], 1.15)
+        self.assertAlmostEqual(abs(d_sq["twist_full_deg"]), 16.0, delta=0.40)
+
+        with self.assertRaises(ValueError):
+            measure_arris_roughness(pts_mm[:300], "SYNTH-BAD", method="unknown_method")
+
+    def test_12_celleq_binless_bias_reduction_and_paired_dias_comparison_integrity(self) -> None:
+        pts_binless = _make_binless_iid_prism(taper=0.15, n_points=36000, seed=42)
+        d_no_eq = measure_arris_roughness_lowdof(pts_binless, equalize_cells=False)
+        d_eq = measure_arris_roughness_lowdof(pts_binless, equalize_cells=True)
+        self.assertLess(abs(d_eq["ratio_mad"] - 1.0), abs(d_no_eq["ratio_mad"] - 1.0))
+        self.assertGreaterEqual(d_eq["ratio_mad"], 0.90)
+        self.assertLessEqual(d_eq["ratio_mad"], 1.10)
+
+        self.assertTrue(DIAS_LOWDOF_COMP_PATH.is_file(), "Paired DIAS low-DOF comparison JSON missing")
+        comp = json.loads(DIAS_LOWDOF_COMP_PATH.read_text(encoding="utf-8"))
+        base = json.loads(DIAS_SNAPSHOT_PATH.read_text(encoding="utf-8"))
+        self.assertEqual(comp["protocol"]["n_stones_matched_sha256"], 24)
+        self.assertEqual(comp["protocol"]["ram_only_ply_files_on_disk"], 0)
+        self.assertEqual(comp["two_tier_decision_gate"]["tier1_candidate_pr_gate"]["status"], "PASS")
+        self.assertEqual(comp["two_tier_decision_gate"]["tier2_external_zenodo_release_gate"]["status"], "HOLD")
+
+        base_shas = {r["stone_id"]: r["payload_sha256_prefix"] for r in base["summary"]["stones"]}
+        comp_shas = {r["stone_id"]: r["payload_sha256_prefix"] for r in comp["per_stone"]}
+        self.assertEqual(base_shas, comp_shas)
+
+        c_n24 = comp["cohort_tables"]["s60_a20"]["N24_all"]["lowdof_twist"]
+        c_n18 = comp["cohort_tables"]["s60_a20"]["N18_dimension_verified"]["lowdof_twist"]
+        self.assertGreater(c_n24["mad_ratio"]["median"], 1.20)
+        self.assertLess(c_n24["mad_ratio"]["exact_sign_test_p"], 0.01)
+        self.assertGreater(c_n18["mad_ratio"]["median"], 1.15)
+        self.assertLess(c_n18["mad_ratio"]["exact_sign_test_p"], 0.01)
+
 
 if __name__ == "__main__":
     unittest.main()

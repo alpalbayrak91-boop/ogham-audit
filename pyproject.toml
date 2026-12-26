@@ -4,12 +4,18 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ogham-audit"
-version = "0.1.2"
+version = "0.1.3"
 description = "Zero-dependency coding-theory, self-synchronization, and stone-clustered editorial/arris wear auditor for Early Medieval Ogham inscriptions."
 readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "MIT"}
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/alpalbayrak91-boop/ogham-audit"
+Repository = "https://github.com/alpalbayrak91-boop/ogham-audit"
+Zenodo = "https://doi.org/10.5281/zenodo.25640929"
+ConceptDOI = "https://doi.org/10.5281/zenodo.25640928"
 
 [project.scripts]
 ogham-audit = "ogham_audit.cli:main"

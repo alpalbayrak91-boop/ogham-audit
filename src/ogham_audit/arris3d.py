@@ -2,12 +2,18 @@
 
 Implements:
 - Pure-Python binary/ASCII PLY vertex reader with fail-closed truncation checks.
-- Exact 3x3 Jacobi PCA alignment along the stone's longitudinal axis (z) and automatic mm scaling.
-- Profile-subtracted, longitudinally detrended cylindrical-sector roughness (MAD & p90), which
-  cancels macro 90-degree corner curvature and slice-center linear tapering (synthetic smooth-prism
-  null checks across n=36,000-80,000, 5 seeds: uniform median 0.934x-1.032x; 15% linear-taper
-  median 0.815x-0.928x, range 0.657x-1.085x; 2.5x arris wear at seed=42: 2.303x MAD / 2.329x p90
-  at 36k and 2.264x MAD / 2.374x p90 at 80k).
+- Exact 3x3 Jacobi PCA alignment along the stone's longitudinal axis (z) and automatic mm scaling,
+  with optional right-handed basis canonicalization (`(e_x x e_y) . e_z > 0`) for mirror-invariant
+  axial twist estimation.
+- Baseline discrete profile-subtracted, longitudinally detrended cylindrical-sector roughness
+  (`method="discrete"`, preserving exact v0.1.2 snapshot reproducibility).
+- Low-DOF continuous-angle harmonic taper and 2-pass Template-L1 + Theil-Sen axial helical twist
+  correction (`measure_arris_roughness_lowdof`, `method="lowdof_twist"`), eliminating the 1.92x-2.44x
+  false positive induced by 8-degree helical shaft twist on zero-wear prisms while preserving >=2.00x
+  positive wear sensitivity and exact scale/permutation invariance.
+- Optional 5-pass cyclic z-stratified Rao-Blackwell cell-size equalization
+  (`method="lowdof_twist_celleq"`, `equalize_cells=True`) mitigating the 1.55x corner-vs-face
+  polar cell-density asymmetry on binless continuous-roughness surfaces.
 - Cohort summary statistics (median, IQR, stone-level exact sign test, log-ratio sign-flip
   permutation test, and rock-type / monument-type subgroup controls).
 """
@@ -43,6 +49,12 @@ _PLY_TYPE_MAP: Dict[str, Tuple[str, int]] = {
     "double": ("d", 8),
     "float64": ("d", 8),
 }
+
+VALID_ARRIS3D_METHODS: Tuple[str, ...] = (
+    "discrete",
+    "lowdof_twist",
+    "lowdof_twist_celleq",
+)
 
 
 @dataclass(frozen=True)
@@ -279,22 +291,34 @@ def _jacobi_eigen_3x3(mat: List[List[float]]) -> Tuple[List[float], List[List[fl
     return sorted_evals, evecs
 
 
+def _canonicalize_evec_sign(vec: List[float]) -> List[float]:
+    idx = max(range(3), key=lambda i: abs(vec[i]))
+    if vec[idx] < 0.0:
+        return [-c for c in vec]
+    return vec
+
+
 def align_vertices_pca_mm(
-    vertices: Sequence[Tuple[float, float, float]]
+    vertices: Sequence[Tuple[float, float, float]],
+    right_handed: bool = False,
 ) -> Tuple[List[Tuple[float, float, float]], str, Tuple[float, float, float]]:
     """Center, PCA-align (z=longest, x=width, y=thickness), and normalize units to mm.
 
-    Note: Because DIAS laser/photogrammetry meshes occasionally use meters, centimeters,
-    or arbitrary photogrammetric units, we normalize to nominal mm for reporting while
-    ensuring the primary arris/face roughness ratio is strictly scale-invariant.
+    When `right_handed=True`, canonicalizes `e_z` and `e_x` signs and enforces
+    `(e_x x e_y) . e_z > 0` so coordinate reflections cannot invert helical twist sign.
     """
     n = len(vertices)
     if n < 50:
         raise ValueError(f"Too few vertices for 3D analysis: {n}")
 
-    mx = sum(p[0] for p in vertices) / n
-    my = sum(p[1] for p in vertices) / n
-    mz = sum(p[2] for p in vertices) / n
+    if right_handed:
+        mx = math.fsum(p[0] for p in vertices) / n
+        my = math.fsum(p[1] for p in vertices) / n
+        mz = math.fsum(p[2] for p in vertices) / n
+    else:
+        mx = sum(p[0] for p in vertices) / n
+        my = sum(p[1] for p in vertices) / n
+        mz = sum(p[2] for p in vertices) / n
 
     cxx = cyy = czz = cxy = cxz = cyz = 0.0
     for x, y, z in vertices:
@@ -314,6 +338,14 @@ def align_vertices_pca_mm(
     ]
     _, evecs = _jacobi_eigen_3x3(cov)
     ez, ex, ey = evecs[0], evecs[1], evecs[2]
+    if right_handed:
+        ez = _canonicalize_evec_sign(ez)
+        ex = _canonicalize_evec_sign(ex)
+        cx = ex[1] * ey[2] - ex[2] * ey[1]
+        cy = ex[2] * ey[0] - ex[0] * ey[2]
+        cz = ex[0] * ey[1] - ex[1] * ey[0]
+        if cx * ez[0] + cy * ez[1] + cz * ez[2] < 0.0:
+            ey = [-c for c in ey]
 
     proj_z: List[float] = []
     proj_x: List[float] = []
@@ -331,7 +363,6 @@ def align_vertices_pca_mm(
     if lz <= 1e-9:
         raise ValueError("Degenerate mesh with zero longitudinal span")
 
-    # Typical Ogham stones/fragments span ~200 mm to 3500 mm.
     if lz < 15.0:
         scale = 1000.0
         unit_inferred = "m->mm"
@@ -356,6 +387,542 @@ def _quantile_sorted(xs: Sequence[float], q: float) -> float:
     return xs[lo] * (1.0 - frac) + xs[hi] * frac
 
 
+def _build_profile_360(
+    body_r_norm: Sequence[Tuple[float, float]],
+    n_profile_bins: int = 360,
+) -> List[float]:
+    prof_scale = n_profile_bins / (2.0 * math.pi)
+    prof_bins: List[List[float]] = [[] for _ in range(n_profile_bins)]
+    for ang, rn in body_r_norm:
+        prof_bins[int(ang * prof_scale) % n_profile_bins].append(rn)
+    prof: List[Optional[float]] = []
+    for vals in prof_bins:
+        if len(vals) >= 2:
+            vals.sort()
+            prof.append(statistics.median(vals))
+        else:
+            prof.append(None)
+    if sum(1 for v in prof if v is not None) < n_profile_bins // 3:
+        raise ValueError("Incomplete 360-degree scan coverage")
+    for i in range(n_profile_bins):
+        if prof[i] is None:
+            l = (i - 1) % n_profile_bins
+            while prof[l] is None:
+                l = (l - 1) % n_profile_bins
+            r_idx = (i + 1) % n_profile_bins
+            while prof[r_idx] is None:
+                r_idx = (r_idx + 1) % n_profile_bins
+            prof[i] = 0.5 * (float(prof[l]) + float(prof[r_idx]))  # type: ignore[arg-type]
+    return [float(v) for v in prof]  # type: ignore[arg-type]
+
+
+def _interp_profile_centered(prof_f: Sequence[float], ang: float, n_profile_bins: int) -> float:
+    """Circular linear interpolation with bin i centered at (i + 0.5) * (2*pi / n_profile_bins)."""
+    pos = (ang * (n_profile_bins / (2.0 * math.pi)) - 0.5) % n_profile_bins
+    i0 = int(math.floor(pos)) % n_profile_bins
+    i1 = (i0 + 1) % n_profile_bins
+    frac = pos - math.floor(pos)
+    return prof_f[i0] * (1.0 - frac) + prof_f[i1] * frac
+
+
+def _theil_sen_slope(points: Sequence[Tuple[int, float, float]], min_dk: int) -> float:
+    slopes: List[float] = []
+    m = len(points)
+    for a in range(m):
+        ka, za, ya = points[a]
+        for b in range(a + 1, m):
+            kb, zb, yb = points[b]
+            if kb - ka >= min_dk and abs(zb - za) > 1e-9:
+                slopes.append((yb - ya) / (zb - za))
+    if not slopes:
+        for a in range(m):
+            _, za, ya = points[a]
+            for b in range(a + 1, m):
+                _, zb, yb = points[b]
+                if abs(zb - za) > 1e-9:
+                    slopes.append((yb - ya) / (zb - za))
+    if not slopes:
+        return 0.0
+    slopes.sort()
+    return statistics.median(slopes)
+
+
+def _solve_linear(a_mat: List[List[float]], rhs: List[float]) -> List[float]:
+    n = len(rhs)
+    m = [a_mat[i][:] + [rhs[i]] for i in range(n)]
+    for col in range(n):
+        piv = max(range(col, n), key=lambda r: abs(m[r][col]))
+        if abs(m[piv][col]) < 1e-18:
+            return [0.0] * n
+        if piv != col:
+            m[col], m[piv] = m[piv], m[col]
+        diag = m[col][col]
+        for r in range(col + 1, n):
+            factor = m[r][col] / diag
+            if factor != 0.0:
+                for c in range(col, n + 1):
+                    m[r][c] -= factor * m[col][c]
+    x = [0.0] * n
+    for r in range(n - 1, -1, -1):
+        s = m[r][n] - math.fsum(m[r][c] * x[c] for c in range(r + 1, n))
+        x[r] = s / m[r][r] if abs(m[r][r]) > 1e-18 else 0.0
+    return x
+
+
+def _fit_harmonic_taper_irls(
+    angles_rad: Sequence[float],
+    slopes: Sequence[float],
+    dof: int = 5,
+    n_iter: int = 8,
+    ridge: float = 0.20,
+) -> List[float]:
+    n = len(angles_rad)
+    if n < dof + 2:
+        coeffs = [0.0] * dof
+        coeffs[0] = statistics.median(slopes) if slopes else 0.0
+        return coeffs
+    if dof == 3:
+        x_mat = [[1.0, math.cos(2.0 * t), math.sin(2.0 * t)] for t in angles_rad]
+    elif dof == 5:
+        x_mat = [
+            [1.0, math.cos(t), math.sin(t), math.cos(2.0 * t), math.sin(2.0 * t)]
+            for t in angles_rad
+        ]
+    else:
+        raise ValueError(f"Unsupported taper_dof={dof}")
+    med_s = statistics.median(slopes)
+    mad_s = 1.4826 * statistics.median(abs(s - med_s) for s in slopes)
+    scale = max(mad_s, 1e-8)
+    w = [1.0] * n
+    coeffs = [0.0] * dof
+    coeffs[0] = med_s
+    for _ in range(n_iter):
+        xtwx = [[0.0] * dof for _ in range(dof)]
+        xtwy = [0.0] * dof
+        w_sum = 0.0
+        for i in range(n):
+            wi, xi, yi = w[i], x_mat[i], slopes[i]
+            w_sum += wi
+            for r in range(dof):
+                wxi = wi * xi[r]
+                xtwy[r] += wxi * yi
+                for c in range(r, dof):
+                    xtwx[r][c] += wxi * xi[c]
+        for r in range(dof):
+            for c in range(r):
+                xtwx[r][c] = xtwx[c][r]
+        reg = max(ridge * w_sum, 1e-12)
+        for r in range(1, dof):
+            xtwx[r][r] += reg
+        coeffs = _solve_linear(xtwx, xtwy)
+        res = [slopes[i] - math.fsum(x_mat[i][c] * coeffs[c] for c in range(dof)) for i in range(n)]
+        mad_r = 1.4826 * statistics.median(abs(rv) for rv in res)
+        delta = 1.345 * max(mad_r, 0.25 * scale, 1e-9)
+        w = [1.0 if abs(rv) <= delta else delta / abs(rv) for rv in res]
+    return coeffs
+
+
+def _eval_harmonic_taper(coeffs: Sequence[float], ang_rad: float) -> float:
+    if len(coeffs) == 3:
+        return coeffs[0] + coeffs[1] * math.cos(2.0 * ang_rad) + coeffs[2] * math.sin(2.0 * ang_rad)
+    return (
+        coeffs[0]
+        + coeffs[1] * math.cos(ang_rad)
+        + coeffs[2] * math.sin(ang_rad)
+        + coeffs[3] * math.cos(2.0 * ang_rad)
+        + coeffs[4] * math.sin(2.0 * ang_rad)
+    )
+
+
+def _match_shift_bins_l1(
+    s_prof: Sequence[Optional[float]],
+    ref_prof: Sequence[Optional[float]],
+    n_bins: int = 180,
+    max_shift_bins: int = 15,
+    min_overlap: int = 16,
+) -> Optional[float]:
+    s_valid = [(i, v) for i, v in enumerate(s_prof) if v is not None]
+    if len(s_valid) < min_overlap:
+        return None
+
+    def cost_int(shift: int) -> Optional[float]:
+        total = 0.0
+        cnt = 0
+        for i, sv in s_valid:
+            rv = ref_prof[(i - shift) % n_bins]
+            if rv is not None and rv > 1e-9:
+                total += abs(sv - rv) / rv
+                cnt += 1
+        return (total / cnt) if cnt >= min_overlap else None
+
+    int_costs: Dict[int, Optional[float]] = {}
+    best_c: Optional[float] = None
+    best_s = 0
+    for s in range(-max_shift_bins, max_shift_bins + 1):
+        c = cost_int(s)
+        int_costs[s] = c
+        if c is not None and (best_c is None or c < best_c):
+            best_c, best_s = c, s
+    if best_c is None:
+        return None
+
+    def cost_frac(shift: float) -> Optional[float]:
+        fi = int(math.floor(shift))
+        frac = shift - fi
+        if abs(frac) < 1e-12:
+            return int_costs.get(fi, cost_int(fi))
+        omf = 1.0 - frac
+        total = 0.0
+        cnt = 0
+        for i, sv in s_valid:
+            r0 = ref_prof[(i - fi) % n_bins]
+            r1 = ref_prof[(i - fi - 1) % n_bins]
+            if r0 is not None and r1 is not None:
+                rv = r0 * omf + r1 * frac
+                if rv > 1e-9:
+                    total += abs(sv - rv) / rv
+                    cnt += 1
+        return (total / cnt) if cnt >= min_overlap else None
+
+    step = 0.25
+    fine_costs: Dict[int, Optional[float]] = {}
+    best_fk = 0
+    best_fc = best_c
+    for k in range(-4, 5):
+        c = cost_frac(best_s + k * step)
+        fine_costs[k] = c
+        if c is not None and c < best_fc:
+            best_fc, best_fk = c, k
+    best_fs = best_s + best_fk * step
+    if (best_fk - 1) in fine_costs and (best_fk + 1) in fine_costs:
+        cl, cc, cr = fine_costs[best_fk - 1], fine_costs[best_fk], fine_costs[best_fk + 1]
+        if cl is not None and cc is not None and cr is not None:
+            denom = cl - 2.0 * cc + cr
+            if denom > 1e-15:
+                return best_fs + max(-1.0, min(1.0, 0.5 * (cl - cr) / denom)) * step
+    return best_fs
+
+
+def _estimate_twist_rate_l1(
+    body_z_ang_rn: Sequence[Tuple[float, float, float]],
+    z_lo: float,
+    z_hi: float,
+    n_super: int = 16,
+    n_bins: int = 180,
+    max_shift_deg: float = 30.0,
+) -> float:
+    body_len = z_hi - z_lo
+    z_mid = 0.5 * (z_lo + z_hi)
+    if body_len <= 1e-9:
+        return 0.0
+    two_pi = 2.0 * math.pi
+    bin_scale = n_bins / two_pi
+    rad_per_bin = two_pi / n_bins
+    max_sb0 = max(4, int(round(max_shift_deg / (360.0 / n_bins))))
+    omega = 0.0
+    c_lo = z_lo + 0.35 * body_len
+    c_hi = z_lo + 0.65 * body_len
+    inv_super = n_super / body_len
+
+    for pass_idx in range(2):
+        ref_bins: List[List[float]] = [[] for _ in range(n_bins)]
+        super_bins: List[List[List[float]]] = [[[] for _ in range(n_bins)] for _ in range(n_super)]
+        super_zs: List[List[float]] = [[] for _ in range(n_super)]
+        for z, ang, rn in body_z_ang_rn:
+            ang_u = (ang - omega * (z - z_mid)) % two_pi
+            b = int(ang_u * bin_scale) % n_bins
+            if pass_idx == 0:
+                if c_lo <= z <= c_hi:
+                    ref_bins[b].append(rn)
+            else:
+                ref_bins[b].append(rn)
+            sk = int((z - z_lo) * inv_super)
+            if 0 <= sk < n_super:
+                super_bins[sk][b].append(rn)
+                super_zs[sk].append(z)
+
+        ref_prof: List[Optional[float]] = [
+            statistics.median(v) if len(v) >= 2 else None for v in ref_bins
+        ]
+        if sum(1 for v in ref_prof if v is not None) < 20:
+            break
+
+        pts: List[Tuple[int, float, float]] = []
+        max_sb = max_sb0 if pass_idx == 0 else max(3, max_sb0 // 3)
+        for sk in range(n_super):
+            if len(super_zs[sk]) < 20:
+                continue
+            s_prof: List[Optional[float]] = [
+                statistics.median(v) if v else None for v in super_bins[sk]
+            ]
+            sh = _match_shift_bins_l1(
+                s_prof, ref_prof, n_bins=n_bins, max_shift_bins=max_sb, min_overlap=16
+            )
+            if sh is not None:
+                pts.append((sk, statistics.median(super_zs[sk]), sh * rad_per_bin))
+
+        if len(pts) >= 6:
+            omega += _theil_sen_slope(pts, min_dk=max(2, n_super // 5))
+        else:
+            break
+    return omega
+
+
+def measure_arris_roughness_lowdof(
+    vertices: Sequence[Tuple[float, float, float]],
+    n_slices_target: int = 60,
+    n_sectors: int = 72,
+    n_profile_bins: int = 360,
+    arris_top_frac: float = 0.20,
+    face_bot_frac: float = 0.50,
+    z_trim_frac: float = 0.15,
+    taper_dof: int = 5,
+    taper_ridge: float = 0.20,
+    enable_twist: bool = True,
+    equalize_cells: bool = False,
+    face_cap_quantile: float = 0.55,
+    rb_passes: int = 5,
+) -> Dict[str, Any]:
+    """Measure low-DOF continuous-taper & twist-corrected 3D arris vs. face roughness."""
+    aligned, unit_inferred, (lz_mm, lx_mm, ly_mm) = align_vertices_pca_mm(
+        vertices, right_handed=True
+    )
+    zs = sorted(p[2] for p in aligned)
+    z_lo = _quantile_sorted(zs, z_trim_frac)
+    z_hi = _quantile_sorted(zs, 1.0 - z_trim_frac)
+    body_len = z_hi - z_lo
+    z_mid = 0.5 * (z_lo + z_hi)
+    if body_len <= 1e-6:
+        raise ValueError("Degenerate body length")
+
+    two_pi = 2.0 * math.pi
+    n_slices = max(15, n_slices_target)
+    inv_slice = n_slices / body_len
+    sector_scale = n_sectors / two_pi
+
+    raw_body: List[Tuple[float, float, float, int]] = []
+    slice_r: List[List[float]] = [[] for _ in range(n_slices)]
+    slice_z: List[List[float]] = [[] for _ in range(n_slices)]
+    for x, y, z in aligned:
+        if z < z_lo or z >= z_hi:
+            continue
+        k = int((z - z_lo) * inv_slice)
+        if k < 0 or k >= n_slices:
+            continue
+        ang = math.atan2(y, x)
+        if ang < 0.0:
+            ang += two_pi
+        r = math.hypot(x, y)
+        raw_body.append((z, ang, r, k))
+        slice_r[k].append(r)
+        slice_z[k].append(z)
+
+    if len(raw_body) < 200:
+        raise ValueError(f"Too few body vertices ({len(raw_body)})")
+
+    min_dk = max(3, n_slices // 12)
+    g_pts: List[Tuple[int, float, float]] = []
+    for k in range(n_slices):
+        if len(slice_r[k]) >= 10:
+            g_pts.append((k, statistics.median(slice_z[k]), statistics.median(slice_r[k])))
+    r_mid_global = statistics.median(p[2] for p in g_pts) if g_pts else 1.0
+    alpha_global = _theil_sen_slope(
+        [(k, zm, rm / max(r_mid_global, 1e-9)) for k, zm, rm in g_pts],
+        min_dk=min_dk,
+    )
+
+    def _safe_scale(alpha: float, z: float) -> float:
+        return max(0.25, 1.0 + alpha * (z - z_mid))
+
+    omega_hat = (
+        _estimate_twist_rate_l1(
+            [(z, ang, r / _safe_scale(alpha_global, z)) for z, ang, r, _ in raw_body],
+            z_lo=z_lo,
+            z_hi=z_hi,
+        )
+        if enable_twist
+        else 0.0
+    )
+
+    body: List[Tuple[float, float, float, int, int]] = []
+    for z, ang, r, k in raw_body:
+        ang_u = (ang - omega_hat * (z - z_mid)) % two_pi
+        j = int(ang_u * sector_scale) % n_sectors
+        body.append((z, ang_u, r, k, j))
+
+    prof_init = _build_profile_360(
+        [(ang_u, r / _safe_scale(alpha_global, z)) for z, ang_u, r, _, _ in body],
+        n_profile_bins=n_profile_bins,
+    )
+
+    sec_cell_z: Dict[Tuple[int, int], List[float]] = {}
+    sec_cell_u: Dict[Tuple[int, int], List[float]] = {}
+    for z, ang_u, r, k, j in body:
+        r0 = _interp_profile_centered(prof_init, ang_u, n_profile_bins)
+        if r0 > 1e-6:
+            sec_cell_z.setdefault((k, j), []).append(z)
+            sec_cell_u.setdefault((k, j), []).append((r - r0) / r0)
+
+    valid_slope_angs: List[float] = []
+    valid_slopes: List[float] = []
+    for j in range(n_sectors):
+        pts_j: List[Tuple[int, float, float]] = []
+        for k in range(n_slices):
+            zs_kj = sec_cell_z.get((k, j))
+            us_kj = sec_cell_u.get((k, j))
+            if zs_kj and us_kj and len(zs_kj) >= 2:
+                pts_j.append((k, statistics.median(zs_kj), statistics.median(us_kj)))
+        if len(pts_j) >= 8:
+            valid_slope_angs.append((j + 0.5) * (two_pi / n_sectors))
+            valid_slopes.append(_theil_sen_slope(pts_j, min_dk=min_dk))
+
+    taper_coeffs = _fit_harmonic_taper_irls(
+        valid_slope_angs, valid_slopes, dof=taper_dof, ridge=taper_ridge
+    )
+
+    prof_f = _build_profile_360(
+        [
+            (ang_u, r / _safe_scale(_eval_harmonic_taper(taper_coeffs, ang_u), z))
+            for z, ang_u, r, _, _ in body
+        ],
+        n_profile_bins=n_profile_bins,
+    )
+
+    cell_pts: Dict[Tuple[int, int], List[Tuple[float, float, float, float]]] = {}
+    for z, ang_u, r, k, j in body:
+        r0 = _interp_profile_centered(prof_f, ang_u, n_profile_bins)
+        alpha_i = _eval_harmonic_taper(taper_coeffs, ang_u)
+        dr = r - r0 * _safe_scale(alpha_i, z)
+        cell_pts.setdefault((k, j), []).append(((z - z_lo) / body_len, ang_u, dr, z))
+
+    cpts_sorted = {
+        kj: sorted(tr, key=lambda t: (t[0], t[1]))
+        for kj, tr in cell_pts.items()
+        if len(tr) >= 2
+    }
+
+    step_p = max(1, n_profile_bins // n_sectors)
+    sec_r = [statistics.median(prof_f[j * step_p : (j + 1) * step_p]) for j in range(n_sectors)]
+    prelim_valid = sorted({j for (_, j) in cpts_sorted})
+    prelim_cv = sorted(
+        (sec_r[j] - 0.5 * (sec_r[(j - 2) % n_sectors] + sec_r[(j + 2) % n_sectors]), j)
+        for j in prelim_valid
+    )
+    prelim_face = {j for _, j in prelim_cv[: max(6, int(round(len(prelim_cv) * face_bot_frac)))]}
+    face_counts = sorted(len(v) for (_, j), v in cpts_sorted.items() if j in prelim_face)
+
+    m_cap: Optional[int] = None
+    n_rb = 1
+    if equalize_cells and face_counts:
+        m_cap = max(2, int(round(_quantile_sorted(face_counts, face_cap_quantile))))
+        n_rb = max(1, rb_passes)
+
+    sm_acc: Dict[int, List[float]] = {j: [] for j in range(n_sectors)}
+    sp_acc: Dict[int, List[float]] = {j: [] for j in range(n_sectors)}
+
+    for rp in range(n_rb):
+        dr_grid: List[List[Optional[float]]] = [[None] * n_sectors for _ in range(n_slices)]
+        z_grid: List[List[Optional[float]]] = [[None] * n_sectors for _ in range(n_slices)]
+        for (k, j), str_ in cpts_sorted.items():
+            nk = len(str_)
+            if m_cap is not None and nk > m_cap:
+                sub = [
+                    str_[min(nk - 1, int((t + (rp + 0.5) / n_rb) * nk / m_cap))]
+                    for t in range(m_cap)
+                ]
+            else:
+                sub = str_
+            dr_grid[k][j] = statistics.median(t[2] for t in sub)
+            z_grid[k][j] = statistics.median(t[3] for t in sub)
+
+        for j in range(n_sectors):
+            col_dr = [dr_grid[k][j] for k in range(n_slices)]
+            col_z = [z_grid[k][j] for k in range(n_slices)]
+            resids: List[float] = []
+            for k in range(2, n_slices - 2):
+                cur, zk = col_dr[k], col_z[k]
+                if cur is None or zk is None:
+                    continue
+                pair_vals: List[float] = []
+                for d in (1, 2):
+                    lo_v, hi_v = col_dr[k - d], col_dr[k + d]
+                    lo_z, hi_z = col_z[k - d], col_z[k + d]
+                    if (
+                        lo_v is not None
+                        and hi_v is not None
+                        and lo_z is not None
+                        and hi_z is not None
+                    ):
+                        dz = hi_z - lo_z
+                        if dz > 1e-9:
+                            w = (zk - lo_z) / dz
+                            pair_vals.append(lo_v + w * (hi_v - lo_v))
+                if pair_vals:
+                    resids.append(cur - math.fsum(pair_vals) / len(pair_vals))
+            if len(resids) < 8:
+                continue
+            med_res = statistics.median(resids)
+            abs_dev = sorted(abs(v - med_res) for v in resids)
+            sm_acc[j].append(1.4826 * statistics.median(abs_dev))
+            sp_acc[j].append(_quantile_sorted(sorted(abs(v) for v in resids), 0.90))
+
+    sector_mad = {j: math.fsum(v) / len(v) for j, v in sm_acc.items() if len(v) == n_rb}
+    sector_p90 = {j: math.fsum(v) / len(v) for j, v in sp_acc.items() if len(v) == n_rb}
+
+    valid_sectors = sorted(sector_mad.keys())
+    if len(valid_sectors) < 18:
+        raise ValueError(f"Too few valid angular sectors ({len(valid_sectors)})")
+
+    valid_set = set(valid_sectors)
+    interior_valid = [
+        j
+        for j in valid_sectors
+        if ((j - 2) % n_sectors) in valid_set and ((j + 2) % n_sectors) in valid_set
+    ]
+    rank_pool = interior_valid if len(interior_valid) >= 18 else valid_sectors
+    convexity = sorted(
+        (sec_r[j] - 0.5 * (sec_r[(j - 2) % n_sectors] + sec_r[(j + 2) % n_sectors]), j)
+        for j in rank_pool
+    )
+    n_c = len(convexity)
+    n_face = max(6, int(round(n_c * face_bot_frac)))
+    n_arris = max(4, int(round(n_c * arris_top_frac)))
+    face_secs = [j for _, j in convexity[:n_face]]
+    arris_secs = [j for _, j in convexity[-n_arris:]]
+
+    arris_mad = statistics.median(sector_mad[j] for j in arris_secs)
+    face_mad = statistics.median(sector_mad[j] for j in face_secs)
+    arris_p90 = statistics.median(sector_p90[j] for j in arris_secs)
+    face_p90 = statistics.median(sector_p90[j] for j in face_secs)
+
+    arris_sorted_vals = sorted(sector_mad[j] for j in arris_secs)
+    arris_q75_mad = _quantile_sorted(arris_sorted_vals, 0.75)
+
+    return {
+        "unit_inferred": unit_inferred,
+        "length_mm": round(lz_mm, 1),
+        "width_mm": round(lx_mm, 1),
+        "thickness_mm": round(ly_mm, 1),
+        "n_valid_sectors": len(valid_sectors),
+        "n_arris_sectors": len(arris_secs),
+        "n_face_sectors": len(face_secs),
+        "arris_mad_mm": round(arris_mad, 4),
+        "face_mad_mm": round(face_mad, 4),
+        "ratio_mad": round(arris_mad / face_mad, 3) if face_mad > 1e-9 else float("nan"),
+        "arris_q75_ratio_mad": round(arris_q75_mad / face_mad, 3) if face_mad > 1e-9 else float("nan"),
+        "arris_p90_mm": round(arris_p90, 4),
+        "face_p90_mm": round(face_p90, 4),
+        "ratio_p90": round(arris_p90 / face_p90, 3) if face_p90 > 1e-9 else float("nan"),
+        "twist_rate_rad_per_mm": round(omega_hat, 8),
+        "twist_body_deg": round(math.degrees(omega_hat * body_len), 3),
+        "twist_full_deg": round(math.degrees(omega_hat * lz_mm), 3),
+        "taper_coeffs": [round(c, 8) for c in taper_coeffs],
+        "m_cap": m_cap,
+        "arris_secs": arris_secs,
+        "face_secs": face_secs,
+    }
+
+
 def measure_arris_roughness(
     vertices: Sequence[Tuple[float, float, float]],
     stone_id: str,
@@ -369,13 +936,60 @@ def measure_arris_roughness(
     arris_top_frac: float = 0.20,
     face_bot_frac: float = 0.50,
     z_trim_frac: float = 0.15,
+    method: str = "discrete",
 ) -> StoneMeshMetrics:
     """Measure profile-subtracted, longitudinally detrended arris vs. flat-face roughness.
 
-    Using a fixed target slice count along the middle 70% body makes the primary
-    arris/face roughness ratio strictly invariant to arbitrary mesh unit scaling.
+    `method` options:
+      - `"discrete"` (default): Baseline v0.1.2 1-degree discrete radial profile and symmetric
+        slice-index neighbor detrending (exact snapshot reproduction).
+      - `"lowdof_twist"`: Right-handed PCA + 2-pass Template-L1/Theil-Sen axial twist correction
+        + 5-DOF continuous Huber-IRLS harmonic taper + continuous-z neighbor detrending.
+      - `"lowdof_twist_celleq"`: `"lowdof_twist"` + 5-pass cyclic z-stratified Rao-Blackwell
+        cell-size equalization at q55 of face-sector cell counts.
     """
-    aligned, unit_inferred, (lz_mm, lx_mm, ly_mm) = align_vertices_pca_mm(vertices)
+    if method not in VALID_ARRIS3D_METHODS:
+        raise ValueError(f"Unsupported arris3d method {method!r}; expected one of {VALID_ARRIS3D_METHODS}")
+
+    if method in ("lowdof_twist", "lowdof_twist_celleq"):
+        d = measure_arris_roughness_lowdof(
+            vertices,
+            n_slices_target=n_slices_target,
+            n_sectors=n_sectors,
+            n_profile_bins=n_profile_bins,
+            arris_top_frac=arris_top_frac,
+            face_bot_frac=face_bot_frac,
+            z_trim_frac=z_trim_frac,
+            equalize_cells=(method == "lowdof_twist_celleq"),
+        )
+        w_mm = d["width_mm"]
+        t_mm = d["thickness_mm"]
+        return StoneMeshMetrics(
+            stone_id=stone_id,
+            material=material,
+            rock_group=classify_rock_group(material),
+            object_type=object_type,
+            vertex_count_total=total_vertex_count if total_vertex_count is not None else len(vertices),
+            vertex_count_sampled=len(vertices),
+            unit_inferred=d["unit_inferred"],
+            length_mm=d["length_mm"],
+            width_mm=w_mm,
+            thickness_mm=t_mm,
+            aspect_ratio_xy=round(w_mm / t_mm, 2) if t_mm > 1e-6 else 0.0,
+            n_slices=max(15, n_slices_target),
+            n_valid_sectors=d["n_valid_sectors"],
+            n_arris_sectors=d["n_arris_sectors"],
+            n_face_sectors=d["n_face_sectors"],
+            arris_mad_mm=d["arris_mad_mm"],
+            face_mad_mm=d["face_mad_mm"],
+            roughness_ratio_mad=d["ratio_mad"],
+            arris_p90_mm=d["arris_p90_mm"],
+            face_p90_mm=d["face_p90_mm"],
+            roughness_ratio_p90=d["ratio_p90"],
+            payload_sha256_prefix=payload_sha256_prefix,
+        )
+
+    aligned, unit_inferred, (lz_mm, lx_mm, ly_mm) = align_vertices_pca_mm(vertices, right_handed=False)
 
     zs = sorted(p[2] for p in aligned)
     z_lo = _quantile_sorted(zs, z_trim_frac)
@@ -403,7 +1017,6 @@ def measure_arris_roughness(
     if len(body) < 200:
         raise ValueError(f"Stone {stone_id}: too few body vertices ({len(body)})")
 
-    # Step 1: Fine 1-degree cross-sectional profile r_hat(theta) to cancel macro corner curvature
     prof: List[Optional[float]] = []
     for vals in prof_bins:
         if len(vals) >= 2:
@@ -427,7 +1040,6 @@ def measure_arris_roughness(
 
     prof_f = [float(v) for v in prof]  # type: ignore[arg-type]
 
-    # Step 2: Slice-by-sector median of profile-subtracted radial deviation dr = r - r_hat(theta)
     n_slices = max(15, n_slices_target)
     eff_slice = body_len / n_slices
     inv_slice = 1.0 / eff_slice
@@ -456,7 +1068,6 @@ def measure_arris_roughness(
             vals.sort()
             dr_grid[k][j] = vals[len(vals) // 2]
 
-    # Step 3: Symmetric linear axial detrending (+/-1 and +/-2 slices) -> cancels linear taper at slice centers z_k
     sector_mad: Dict[int, float] = {}
     sector_p90: Dict[int, float] = {}
     for j in range(n_sectors):
@@ -489,7 +1100,6 @@ def measure_arris_roughness(
     if len(valid_sectors) < 18:
         raise ValueError(f"Stone {stone_id}: too few valid angular sectors ({len(valid_sectors)})")
 
-    # Step 4: Circumferential convexity score from the fine cross-sectional profile
     step_p = max(1, n_profile_bins // n_sectors)
     sec_r = [
         statistics.median(prof_f[j * step_p : (j + 1) * step_p])
