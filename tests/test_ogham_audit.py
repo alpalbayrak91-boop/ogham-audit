@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 
+from ogham_audit import __version__
 from ogham_audit.analyzer import render_markdown, run_full_audit
 from ogham_audit.cli import main as cli_main
 from ogham_audit.codec import (
@@ -95,7 +96,6 @@ class TestOghamCodecAndStats(unittest.TestCase):
         self.assertEqual(p_zero, 1.0)
 
     def test_09_stone_cluster_bootstrap_or_ci(self) -> None:
-        # 20 identical stones with OR = (2*8)/(8*1) = 2.0
         tables = [(2, 8, 1, 8)] * 20
         lo, hi = stone_cluster_bootstrap_or_ci(tables, n_boot=300, seed=42)
         self.assertAlmostEqual(lo, 2.0, places=2)
@@ -115,7 +115,6 @@ class TestOghamCodecAndStats(unittest.TestCase):
 class TestOghamOfflineFixtureAndCLI(unittest.TestCase):
     def test_11_fixture_corpus_filtering_and_pairing(self) -> None:
         bundle = load_corpus(FIXTURE_DIR)
-        # Scholastic row (oghms) excluded by default
         self.assertEqual(len(bundle.ciic), 3)
         self.assertEqual(len(bundle.ogham3d), 2)
         self.assertEqual(len(bundle.cisp_dedup), 5)
@@ -125,7 +124,7 @@ class TestOghamOfflineFixtureAndCLI(unittest.TestCase):
     def test_12_fixture_full_audit_stone_clustered_and_overlap(self) -> None:
         bundle = load_corpus(FIXTURE_DIR)
         rep = run_full_audit(bundle, n_perms=200, seed=42)
-        self.assertEqual(rep["version"], "0.1.2")
+        self.assertEqual(rep["version"], __version__)
         self.assertFalse(rep["provenance_overlap_warning"]["independent_corpora_claim_valid"])
         h3 = rep["h3_editorial_vs_arris"]
         self.assertEqual(h3["paired_stones"], 3)
@@ -148,7 +147,7 @@ class TestOghamOfflineFixtureAndCLI(unittest.TestCase):
             self.assertEqual(rc2, 0)
             parsed = json.loads(out_json.read_text(encoding="utf-8"))
             self.assertEqual(parsed["tool"], "ogham-audit")
-            self.assertEqual(parsed["version"], "0.1.2")
+            self.assertEqual(parsed["version"], __version__)
             self.assertIn("Stone Sign-Flip p", out_md.read_text(encoding="utf-8"))
 
     def test_14_verified_full_corpus_snapshot_integrity(self) -> None:
@@ -176,6 +175,7 @@ class TestOghamOfflineFixtureAndCLI(unittest.TestCase):
             env = dict(os.environ)
             env["PYTHONHASHSEED"] = hseed
             env["PYTHONPATH"] = str(ROOT_DIR / "src")
+            env["PYTHONDONTWRITEBYTECODE"] = "1"
             proc = subprocess.run(
                 [
                     sys.executable,

@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Reproducible DIAS Ogham in 3D v2.0 (.ply) arris vs. flat-face roughness audit runner.
 
-Fetches exact PLY vertex payloads and EpiDoc XML lithology/monument/dimension metadata
-from https://ogham.celt.dias.ie/, runs zero-dependency 3D profile-subtracted
-axial-detrended roughness analysis, cross-checks mesh PCA extents against published
-DIAS <dimensions>, and writes a deterministic JSON report.
+Streams exact PLY vertex payloads in RAM via HTTP Range requests (writing zero raw .ply bytes
+to disk) and fetches EpiDoc XML lithology/monument/dimension metadata from
+https://ogham.celt.dias.ie/, runs zero-dependency 3D arris-vs-face roughness analysis
+(`--method discrete`, `--method lowdof_twist`, or `--method lowdof_twist_celleq`),
+cross-checks mesh PCA extents against published DIAS <dimensions>, and writes a deterministic
+JSON report.
 """
 
 from __future__ import annotations
@@ -15,7 +17,6 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
 import sys
 import time
 from typing import Any, Dict, List, Optional, Tuple
@@ -27,6 +28,7 @@ sys.path.insert(0, str(ROOT_DIR / "src"))
 
 from ogham_audit import __version__  # noqa: E402
 from ogham_audit.arris3d import (  # noqa: E402
+    VALID_ARRIS3D_METHODS,
     StoneMeshMetrics,
     measure_arris_roughness,
     parse_ply_header,
@@ -48,6 +50,12 @@ DEFAULT_COHORT_IDS: Tuple[str, ...] = (
     "I-COR-019", "I-COR-049", "I-ROS-001", "I-KER-032",
     "I-WAT-038", "I-MEA-001",
 )
+
+METHOD_DESCRIPTIONS: Dict[str, str] = {
+    "discrete": "profile_subtracted_symmetric_axial_detrended_cylindrical_sectors",
+    "lowdof_twist": "lowdof_5harmonic_taper_l1_theilsen_axial_twist_continuous_z_sectors",
+    "lowdof_twist_celleq": "lowdof_5harmonic_taper_l1_theilsen_axial_twist_rb5_celleq_q55",
+}
 
 
 def _clean_xml_text(raw: str) -> str:
@@ -199,40 +207,57 @@ def _compact_subset_summary(cohort_summary: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _curl_range(url: str, byte_range: str, user_agent: str = DEFAULT_UA) -> bytes:
-    cmd = [
-        "curl", "-sS", "--retry", "3", "--retry-delay", "1",
-        "-A", user_agent, "-r", byte_range, url,
-    ]
-    proc = subprocess.run(cmd, capture_output=True, timeout=90, check=True)
-    return proc.stdout
+def _http_range_ram(url: str, start: int, end_inclusive: int, user_agent: str = DEFAULT_UA) -> bytes:
+    """Fetch exact byte range directly into RAM without writing raw .ply bytes to disk."""
+    headers = {"User-Agent": user_agent, "Range": f"bytes={start}-{end_inclusive}"}
+    last_exc: Optional[Exception] = None
+    for attempt in range(4):
+        try:
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                data = resp.read()
+            needed_len = end_inclusive - start + 1
+            if len(data) > needed_len:
+                data = data[:needed_len]
+            return data
+        except Exception as exc:
+            last_exc = exc
+            time.sleep(1.5 * (attempt + 1))
+    raise RuntimeError(f"Failed HTTP Range {url} [{start}-{end_inclusive}]: {last_exc}")
 
 
 def measure_remote_stone(
-    stone_id: str, max_vertices: int = 80000, user_agent: str = DEFAULT_UA
+    stone_id: str,
+    max_vertices: int = 80000,
+    user_agent: str = DEFAULT_UA,
+    method: str = "discrete",
 ) -> Tuple[str, Optional[Tuple[StoneMeshMetrics, StoneMeshMetrics, StoneMeshMetrics, Dict[str, Any]]], str]:
     url = f"https://ogham.celt.dias.ie/ogham_plys/{stone_id}/{stone_id}.ply"
     try:
         meta = fetch_epidoc_metadata(stone_id, user_agent=user_agent)
-        head_bytes = _curl_range(url, "0-2047", user_agent=user_agent)
+        head_bytes = _http_range_ram(url, 0, 2047, user_agent=user_agent)
         hdr = parse_ply_header(head_bytes)
         needed = hdr.header_bytes + hdr.vertex_count * hdr.vertex_stride
-        raw = _curl_range(url, f"0-{needed - 1}", user_agent=user_agent)
+        raw = _http_range_ram(url, 0, needed - 1, user_agent=user_agent)
         verts, hdr2, sha = read_ply_vertices(raw, max_vertices=max_vertices)
+        del raw
         m_main = measure_arris_roughness(
             verts, stone_id=stone_id, material=meta["material"],
             object_type=meta["object_type"], total_vertex_count=hdr2.vertex_count,
             payload_sha256_prefix=sha, n_slices_target=60, arris_top_frac=0.20,
+            method=method,
         )
         m_s40 = measure_arris_roughness(
             verts, stone_id=stone_id, material=meta["material"],
             object_type=meta["object_type"], total_vertex_count=hdr2.vertex_count,
             payload_sha256_prefix=sha, n_slices_target=40, arris_top_frac=0.20,
+            method=method,
         )
         m_a25 = measure_arris_roughness(
             verts, stone_id=stone_id, material=meta["material"],
             object_type=meta["object_type"], total_vertex_count=hdr2.vertex_count,
             payload_sha256_prefix=sha, n_slices_target=60, arris_top_frac=0.25,
+            method=method,
         )
         return stone_id, (m_main, m_s40, m_a25, meta), "OK"
     except Exception as exc:
@@ -246,6 +271,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument(
         "--stones", nargs="*", default=list(DEFAULT_COHORT_IDS),
         help="DIAS stone IDs to audit (default: 24-stone stratified cohort)",
+    )
+    parser.add_argument(
+        "--method", choices=VALID_ARRIS3D_METHODS, default="discrete",
+        help="3D roughness estimator (default: discrete; options: discrete, lowdof_twist, lowdof_twist_celleq)",
     )
     parser.add_argument("--workers", type=int, default=2, help="Parallel fetch workers")
     parser.add_argument("--perms", type=int, default=5000, help="Permutation iterations")
@@ -277,8 +306,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         s40_list: List[StoneMeshMetrics] = []
         a25_list: List[StoneMeshMetrics] = []
         skipped = []
+        worker_fn = lambda sid: measure_remote_stone(sid, method=args.method)
         with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as ex:
-            for sid, res, status in ex.map(measure_remote_stone, args.stones):
+            for sid, res, status in ex.map(worker_fn, args.stones):
                 if res is None:
                     skipped.append((sid, status))
                 else:
@@ -303,7 +333,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     payload = {
         "protocol": {
             "source": "DIAS Ogham in 3D v2.0 (https://ogham.celt.dias.ie)",
-            "method": "profile_subtracted_symmetric_axial_detrended_cylindrical_sectors",
+            "estimator": args.method,
+            "method": METHOD_DESCRIPTIONS[args.method],
             "n_slices_target": 60,
             "n_sectors": 72,
             "n_profile_bins": 360,
@@ -326,7 +357,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     sys.stdout.write(
-        f"Audited {len(results)}/{len(results) + len(skipped)} DIAS stones -> {out_path} "
+        f"Audited {len(results)}/{len(results) + len(skipped)} DIAS stones ({args.method}) -> {out_path} "
         f"(median MAD={summary['mad_ratio']['median']}, dim-verified N={sum_verified['n_stones']} "
         f"median MAD={sum_verified['mad_ratio']['median']})\n"
     )

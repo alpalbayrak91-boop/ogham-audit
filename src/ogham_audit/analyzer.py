@@ -6,6 +6,7 @@ from collections import Counter, defaultdict
 import random
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from ._version import __version__
 from .codec import (
     AICME_LETTERS,
     ALL_LETTERS,
@@ -392,7 +393,7 @@ def run_full_audit(
 
     return {
         "tool": "ogham-audit",
-        "version": "0.1.2",
+        "version": __version__,
         "seed": seed,
         "permutations": n_perms,
         "file_sha256": bundle.file_hashes,
