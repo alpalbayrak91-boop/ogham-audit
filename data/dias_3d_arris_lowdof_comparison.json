@@ -28,8 +28,8 @@
     "tier2_external_zenodo_release_gate": {
       "status": "HOLD",
       "hold_reasons": [
-        "lowdof_twist (equalize_cells=False) retains polar cell-count asymmetry bias on binless_iid_t15 (medians 0.858/0.869/0.864 < 0.92 S1b floor), 15-run boxed taper15_null span 0.405 > 0.25 (S1), and binless_corr_t15 cross-budget drift 0.079 > 0.06 (S2b).",
-        "lowdof_twist_celleq (equalize_cells=True) resolves S1b (binless_iid_t15 medians 0.990/0.999/0.928 in [0.92,1.08], span 0.245 <= 0.25; binless_corr_t15 medians 1.028/1.044/1.043, drift 0.016 <= 0.06, span 0.164 <= 0.25) and boxed taper15_null budget drift (0.038 <= 0.06, 80k median 1.000), but misses S1 boxed 15-run span (0.295 > 0.25) and S2b binless_iid_t15 cross-budget drift (0.071 > 0.06).",
+        "lowdof_twist (equalize_cells=False) retains polar cell-count asymmetry bias on binless_iid_t15 (medians 0.858/0.869/0.864 < 0.92 S1b floor), misses 15-run boxed spans on uniform_null (0.326 > 0.25, S2) and taper15_null (0.405 > 0.25, S1), and exceeds tightened binless_corr_t15 cross-budget drift (0.079 > 0.06, S2b).",
+        "lowdof_twist_celleq (equalize_cells=True) resolves S1b (binless_iid_t15 medians 0.990/0.999/0.928 in [0.92,1.08], span 0.245 <= 0.25; binless_corr_t15 medians 1.028/1.044/1.043, drift 0.016 <= 0.06, span 0.164 <= 0.25) and boxed cross-budget drifts (uniform_null 0.017 <= 0.06, taper15_null 0.038 <= 0.06 with 80k median 1.000), but misses three pre-frozen synthetic dispersion bounds: S2 boxed uniform_null 15-run span (0.302 > 0.25), S1 boxed taper15_null 15-run span (0.295 > 0.25), and S2b binless_iid_t15 cross-budget drift (0.071 > 0.06).",
         "Fixed global PCA polar origin without per-slice centroid detrending aliases lateral centerline bowing or unsegmented plinth tilt into ~39-45 deg apparent body twist on 4 meshes (I-CAR-002, I-WAT-046, I-KER-001, I-WAT-019)."
       ]
     }
